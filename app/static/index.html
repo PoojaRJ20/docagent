@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Document Agent</title>
+<meta name="description" content="An autonomous agent that plans a business document, writes each section, and hands you a Word file.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,600;12..96,700&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;0,6..72,700;1,6..72,400&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --desk: #e6e9ee;
+    --ink: #172033;
+    --ink-soft: #55607a;
+    --line: #cdd3de;
+    --panel: #f6f7fa;
+    --sheet: #ffffff;
+    --accent: #3a46d6;
+    --accent-ink: #ffffff;
+    --accent-wash: #e8eafc;
+    --ok: #1c7a52;
+    --warn: #9a5b00;
+    --warn-wash: #fff3dc;
+    --err: #b3261e;
+    --sans: "Bricolage Grotesque", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --serif: "Newsreader", Georgia, "Times New Roman", serif;
+  }
+  * { box-sizing: border-box; }
+  html { color-scheme: light; }
+  body {
+    margin: 0; background: var(--desk); color: var(--ink);
+    font: 16px/1.5 var(--sans);
+    -webkit-font-smoothing: antialiased;
+  }
+  button, textarea { font: inherit; color: inherit; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    padding: 14px 24px; border-bottom: 1px solid var(--line); background: var(--panel);
+  }
+  .brand { font-weight: 700; font-size: 18px; letter-spacing: -0.01em; }
+  .mode { font-size: 14px; color: var(--ink-soft); display: flex; align-items: center; gap: 8px; }
+  .mode i { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); display: inline-block; }
+  .mode.demo i { background: var(--warn); }
+  .mode.demo { color: var(--warn); }
+
+  .app {
+    display: grid; grid-template-columns: minmax(300px, 400px) minmax(0, 1fr);
+    gap: 24px; padding: 24px; max-width: 1280px; margin: 0 auto; align-items: start;
+  }
+  @media (max-width: 880px) { .app { grid-template-columns: 1fr; padding: 16px; } .topbar { padding: 12px 16px; } }
+
+  .rail { display: flex; flex-direction: column; gap: 20px; position: sticky; top: 16px; }
+  @media (max-width: 880px) { .rail { position: static; } }
+
+  h1 { font-size: 28px; line-height: 1.12; letter-spacing: -0.02em; margin: 0 0 8px; font-weight: 700; }
+  .lede { margin: 0; color: var(--ink-soft); max-width: 36ch; }
+
+  .compose { display: flex; flex-direction: column; gap: 10px; }
+  label.field { font-weight: 600; font-size: 15px; }
+  textarea {
+    width: 100%; min-height: 150px; resize: vertical; padding: 12px 14px;
+    background: var(--sheet); border: 1px solid var(--line); border-radius: 6px; line-height: 1.45;
+  }
+  .compose-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .count { font-size: 13px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+  .count.over { color: var(--err); font-weight: 600; }
+  .examples { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 14px; color: var(--ink-soft); }
+  .chip {
+    background: transparent; border: 1px solid var(--line); border-radius: 999px;
+    padding: 4px 12px; cursor: pointer; font-size: 14px;
+  }
+  .chip:hover { border-color: var(--accent); color: var(--accent); }
+  .go {
+    background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 6px;
+    padding: 11px 20px; font-weight: 600; cursor: pointer;
+  }
+  .go:hover:not(:disabled) { filter: brightness(1.08); }
+  .go:disabled { opacity: .55; cursor: progress; }
+
+  .plan { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
+  .plan h2 { font-size: 16px; margin: 0 0 4px; }
+  .plan .sub { margin: 0 0 12px; font-size: 14px; color: var(--ink-soft); }
+  .plan ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+  .plan li { display: grid; grid-template-columns: 22px 1fr; gap: 10px; align-items: start; padding: 7px 0; font-size: 15px; }
+  .plan li small { display: block; color: var(--ink-soft); font-size: 13px; }
+  .plan li.pending { color: var(--ink-soft); }
+  .plan li.active { font-weight: 600; }
+  .mark { width: 18px; height: 18px; margin-top: 2px; border-radius: 50%; border: 2px solid var(--line); display: grid; place-items: center; }
+  .active .mark { border-color: var(--accent); border-top-color: transparent; animation: spin .8s linear infinite; }
+  .done .mark { background: var(--ok); border-color: var(--ok); }
+  .done .mark::after { content: ""; width: 5px; height: 9px; border: solid #fff; border-width: 0 2px 2px 0; transform: translateY(-1px) rotate(45deg); }
+  .fallback .mark { background: var(--warn); border-color: var(--warn); }
+  .fallback .mark::after { content: "!"; color: #fff; font-size: 12px; font-weight: 700; line-height: 1; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  details.log { margin-top: 12px; font-size: 13px; color: var(--ink-soft); }
+  details.log summary { cursor: pointer; }
+  details.log ul { margin: 8px 0 0; padding-left: 18px; }
+
+  .stage { min-width: 0; }
+  .sheetbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    min-height: 44px; margin-bottom: 12px;
+  }
+  .status { font-size: 15px; color: var(--ink-soft); }
+  .status.err { color: var(--err); font-weight: 600; }
+  .dl {
+    display: none; white-space: nowrap; background: var(--ink); color: #fff; text-decoration: none; border-radius: 6px;
+    padding: 9px 16px; font-weight: 600; font-size: 15px;
+  }
+  .dl.show { display: inline-block; }
+  .dl:hover { background: #0d1424; }
+
+  .sheet {
+    background: var(--sheet); border: 1px solid var(--line); border-radius: 3px;
+    box-shadow: 0 1px 0 var(--line), 0 14px 30px -18px rgba(23,32,51,.35);
+    padding: clamp(24px, 5vw, 64px); min-height: 520px;
+    font-family: var(--serif); font-size: 18px; line-height: 1.6; color: #1d2433;
+  }
+  .sheet .empty { color: #8a93a6; font-style: italic; max-width: 40ch; }
+  .sheet h2.title { font-size: 40px; line-height: 1.1; margin: 0 0 4px; letter-spacing: -0.015em; color: #1f3d7a; }
+  .sheet .kind { font-family: var(--sans); font-size: 15px; color: var(--ink-soft); margin: 0 0 28px; }
+  .sheet h3 { font-size: 24px; line-height: 1.2; margin: 32px 0 8px; color: #1f3d7a; }
+  .sheet p { margin: 0 0 12px; max-width: 70ch; }
+  .sheet ul { margin: 0 0 12px; padding-left: 22px; max-width: 70ch; }
+  .sheet li { margin-bottom: 4px; }
+  .sheet table { border-collapse: collapse; width: 100%; font-family: var(--sans); font-size: 15px; margin: 4px 0 12px; }
+  .sheet th, .sheet td { text-align: left; padding: 8px 10px; border: 1px solid var(--line); vertical-align: top; }
+  .sheet th { background: #eef1f8; }
+  .assume { background: var(--warn-wash); border-left: 3px solid var(--warn); padding: 12px 16px; margin: 0 0 8px; font-family: var(--sans); font-size: 15px; }
+  .assume strong { display: block; margin-bottom: 4px; }
+  .assume ul { margin: 0; padding-left: 20px; }
+  .skeleton { display: flex; flex-direction: column; gap: 10px; margin: 8px 0 12px; }
+  .skeleton span { height: 12px; border-radius: 6px; background: linear-gradient(90deg, #eceff5 25%, #f7f8fb 50%, #eceff5 75%); background-size: 200% 100%; animation: sheen 1.2s linear infinite; }
+  .skeleton span:nth-child(2) { width: 92%; } .skeleton span:nth-child(3) { width: 64%; }
+  @keyframes sheen { to { background-position: -200% 0; } }
+  .sheet .fb { font-family: var(--sans); font-size: 14px; color: var(--warn); }
+
+  .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  @media (prefers-reduced-motion: reduce) { .active .mark, .skeleton span { animation: none; } }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <span class="brand">Document Agent</span>
+  <span class="mode" id="mode" role="status"><i></i><span id="modeText">Checking service…</span></span>
+</header>
+
+<main class="app">
+  <section class="rail" aria-label="Request and plan">
+    <div>
+      <h1>Describe a document. The agent plans it, then writes it.</h1>
+      <p class="lede">Ask for a proposal, project plan, minutes or SOP. You get a Word file.</p>
+    </div>
+
+    <form class="compose" id="form">
+      <label class="field" for="req">What should the document cover?</label>
+      <textarea id="req" name="request" maxlength="1500" required
+        placeholder="e.g. A business proposal from my agency to a retail client offering managed IT support, with pricing tiers and a timeline."></textarea>
+      <div class="examples">
+        <span>Try:</span>
+        <button type="button" class="chip" data-example="0">A clear brief</button>
+        <button type="button" class="chip" data-example="1">A vague brief</button>
+      </div>
+      <div class="compose-foot">
+        <span class="count" id="count">0 / 1500</span>
+        <button class="go" id="go" type="submit">Write document</button>
+      </div>
+    </form>
+
+    <div class="plan" id="planBox" hidden>
+      <h2>The agent's plan</h2>
+      <p class="sub" id="planSub">Sections it decided on</p>
+      <ol id="planList"></ol>
+      <details class="log" id="logBox" hidden>
+        <summary>Execution log</summary>
+        <ul id="logList"></ul>
+      </details>
+    </div>
+  </section>
+
+  <section class="stage" aria-label="Document preview">
+    <div class="sheetbar">
+      <span class="status" id="status" role="status" aria-live="polite"></span>
+      <a class="dl" id="dl" href="#" download>Download .docx</a>
+    </div>
+    <article class="sheet" id="sheet">
+      <p class="empty">Your document will appear here as the agent writes it.</p>
+    </article>
+  </section>
+</main>
+
+<script>
+(() => {
+  const EXAMPLES = [
+    "Write a business proposal from Brightline IT Solutions to a mid-size retail client (Harbor & Co., ~40 stores) offering managed IT support services: 24/7 helpdesk, network monitoring, and on-site support for their retail locations. Include pricing tiers and an implementation timeline.",
+    "We need a project plan for something around migrating our systems, possibly to the cloud, needed by next month. Budget is tight but leadership wants it done properly and we don't know who's on the team yet. Just put something together."
+  ];
+  const $ = (id) => document.getElementById(id);
+  const form = $("form"), req = $("req"), go = $("go"), count = $("count");
+  const sheet = $("sheet"), status = $("status"), dl = $("dl");
+  const planBox = $("planBox"), planList = $("planList"), planSub = $("planSub");
+  const logBox = $("logBox"), logList = $("logList");
+  let maxChars = 1500;
+
+  function el(tag, props = {}, ...kids) {
+    const n = document.createElement(tag);
+    for (const [k, v] of Object.entries(props)) {
+      if (k === "class") n.className = v; else if (k === "text") n.textContent = v; else n.setAttribute(k, v);
+    }
+    kids.forEach(k => n.append(k));
+    return n;
+  }
+
+  // ---- service mode banner
+  fetch("/health").then(r => r.json()).then(h => {
+    maxChars = h.max_request_chars || maxChars;
+    req.maxLength = maxChars; updateCount();
+    const mode = $("mode");
+    if (h.llm_mode === "mock") {
+      mode.classList.add("demo");
+      $("modeText").textContent = "Demo mode: no model key set, responses are canned";
+    } else {
+      $("modeText").textContent = "Live model: " + h.model;
+    }
+  }).catch(() => { $("modeText").textContent = "Service unreachable"; });
+
+  function updateCount() {
+    count.textContent = req.value.length + " / " + maxChars;
+    count.classList.toggle("over", req.value.length > maxChars);
+  }
+  req.addEventListener("input", updateCount);
+  document.querySelectorAll("[data-example]").forEach(b =>
+    b.addEventListener("click", () => { req.value = EXAMPLES[+b.dataset.example]; updateCount(); req.focus(); }));
+
+  // ---- rendering
+  const sectionNodes = {}, planNodes = {};
+
+  function renderContent(format, content) {
+    const frag = document.createDocumentFragment();
+    if (format === "table" && content && typeof content === "object" && content.headers) {
+      const t = el("table");
+      const hr = el("tr");
+      content.headers.forEach(h => hr.append(el("th", { text: String(h) })));
+      t.append(el("thead", {}, hr));
+      const tb = el("tbody");
+      (content.rows || []).forEach(r => {
+        const tr = el("tr");
+        (Array.isArray(r) ? r : [r]).forEach(c => tr.append(el("td", { text: String(c) })));
+        tb.append(tr);
+      });
+      t.append(tb); frag.append(t);
+    } else if (format === "bullets") {
+      const ul = el("ul");
+      String(content).split("\n").map(s => s.trim().replace(/^[-•*]\s*/, "")).filter(Boolean)
+        .forEach(s => ul.append(el("li", { text: s })));
+      frag.append(ul);
+    } else {
+      String(content).split("\n").map(s => s.trim()).filter(Boolean)
+        .forEach(s => frag.append(el("p", { text: s })));
+    }
+    return frag;
+  }
+
+  function setPlanState(id, state, note) {
+    const li = planNodes[id]; if (!li) return;
+    li.className = state;
+    if (note) li.querySelector("small").textContent = note;
+  }
+
+  function resetUI() {
+    sheet.replaceChildren(); planList.replaceChildren(); logList.replaceChildren();
+    Object.keys(sectionNodes).forEach(k => delete sectionNodes[k]);
+    Object.keys(planNodes).forEach(k => delete planNodes[k]);
+    dl.classList.remove("show"); logBox.hidden = true;
+    planBox.hidden = true; status.className = "status";
+  }
+
+  function onEvent(ev) {
+    if (ev.type === "plan_ready") {
+      planBox.hidden = false;
+      planSub.textContent = ev.document_type + ": " + ev.sections.length + " sections, chosen by the agent";
+      ev.sections.forEach(s => {
+        const li = el("li", { class: "pending" },
+          el("span", { class: "mark" }),
+          el("span", {}, s.title, el("small", { text: s.format })));
+        planNodes[s.id] = li; planList.append(li);
+      });
+      sheet.replaceChildren();
+      sheet.append(el("h2", { class: "title", text: ev.title }), el("p", { class: "kind", text: ev.document_type }));
+      if (ev.assumptions && ev.assumptions.length) {
+        const ul = el("ul"); ev.assumptions.forEach(a => ul.append(el("li", { text: a })));
+        sheet.append(el("div", { class: "assume" }, el("strong", { text: "Assumptions made by the agent" }), ul));
+      }
+      ev.sections.forEach(s => {
+        const body = el("div", { class: "skeleton" }, el("span"), el("span"), el("span"));
+        const wrap = el("section", {}, el("h3", { text: s.id + ". " + s.title }), body);
+        sectionNodes[s.id] = { wrap, body }; sheet.append(wrap);
+      });
+      status.textContent = "Plan ready. Writing sections…";
+    } else if (ev.type === "section_start") {
+      setPlanState(ev.id, "active");
+      status.textContent = "Writing section " + ev.id + "…";
+    } else if (ev.type === "section_done") {
+      const n = sectionNodes[ev.id];
+      if (n) {
+        const content = el("div", {});
+        content.append(renderContent(ev.format, ev.content));
+        if (ev.status === "fallback") content.append(el("p", { class: "fb", text: "The model failed on this section, so placeholder content was inserted." }));
+        n.body.replaceWith(content); n.body = content;
+      }
+      setPlanState(ev.id, ev.status === "fallback" ? "fallback" : "done", ev.status === "fallback" ? "placeholder used" : null);
+    } else if (ev.type === "done") {
+      status.textContent = ev.summary;
+      dl.href = ev.download_url; dl.setAttribute("download", ev.document_filename); dl.classList.add("show");
+      (ev.execution_log || []).forEach(l => logList.append(el("li", { text: l })));
+      logBox.hidden = false;
+    } else if (ev.type === "error") {
+      fail(ev.detail);
+    }
+  }
+
+  function fail(msg) {
+    status.textContent = msg; status.className = "status err";
+  }
+
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const text = req.value.trim();
+    if (!text) return;
+    resetUI();
+    go.disabled = true; go.textContent = "Working…";
+    status.textContent = "Planning…";
+    sheet.append(el("div", { class: "skeleton" }, el("span"), el("span"), el("span")));
+    try {
+      const res = await fetch("/agent/stream", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ request: text }),
+      });
+      if (!res.ok) {
+        let detail = "Request failed (" + res.status + ").";
+        try { const j = await res.json(); if (typeof j.detail === "string") detail = j.detail;
+              else if (Array.isArray(j.detail)) detail = j.detail.map(d => d.msg).join("; "); } catch (_) {}
+        sheet.replaceChildren(el("p", { class: "empty", text: "Nothing was generated." }));
+        fail(detail); return;
+      }
+      const reader = res.body.getReader(), dec = new TextDecoder();
+      let buf = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let i;
+        while ((i = buf.indexOf("\n")) >= 0) {
+          const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+          if (line) { try { onEvent(JSON.parse(line)); } catch (err) { console.error(err, line); } }
+        }
+      }
+    } catch (err) {
+      fail("Lost connection to the server. Try again.");
+    } finally {
+      go.disabled = false; go.textContent = "Write document";
+    }
+  });
+})();
+</script>
+</body>
+</html>

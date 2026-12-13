@@ -1,0 +1,16 @@
+# Render Blueprint: New > Blueprint > pick this repo. Then set NVIDIA_API_KEY in the dashboard.
+services:
+  - type: web
+    name: document-agent
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: NVIDIA_API_KEY
+        sync: false          # you paste the value in the dashboard; it is never stored in git
+      - key: NVIDIA_NIM_MODEL
+        value: meta/llama-3.1-70b-instruct
+      - key: RATE_LIMIT_RUNS
+        value: "6"
+      - key: DAILY_RUN_CAP
+        value: "300"
